@@ -32,6 +32,7 @@ export interface PixelAgentsConfig {
   vscode: AdapterSettings;
   standalone: AdapterSettings;
   externalAssetDirectories: string[];
+  openRouterApiKey: string;
 }
 
 const DEFAULT_ADAPTER_SETTINGS: AdapterSettings = {
@@ -86,6 +87,7 @@ export function readConfig(): PixelAgentsConfig {
         vscode: { ...DEFAULT_ADAPTER_SETTINGS },
         standalone: { ...DEFAULT_ADAPTER_SETTINGS },
         externalAssetDirectories: [],
+        openRouterApiKey: '',
       };
     }
     const raw = fs.readFileSync(filePath, 'utf-8');
@@ -96,6 +98,7 @@ export function readConfig(): PixelAgentsConfig {
       externalAssetDirectories: Array.isArray(parsed.externalAssetDirectories)
         ? parsed.externalAssetDirectories.filter((d): d is string => typeof d === 'string')
         : [],
+      openRouterApiKey: typeof parsed.openRouterApiKey === 'string' ? parsed.openRouterApiKey : '',
     };
   } catch (err) {
     console.error('[Pixel Agents] Failed to read config file:', err);
@@ -103,6 +106,7 @@ export function readConfig(): PixelAgentsConfig {
       vscode: { ...DEFAULT_ADAPTER_SETTINGS },
       standalone: { ...DEFAULT_ADAPTER_SETTINGS },
       externalAssetDirectories: [],
+      openRouterApiKey: '',
     };
   }
 }

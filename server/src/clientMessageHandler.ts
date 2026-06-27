@@ -4,6 +4,7 @@ import type { LoadedAssets, LoadedCharacterSprites, LoadedPetSprites } from './a
 import { readConfig, writeConfig } from './configPersistence.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
 import { claudeProvider } from './providers/index.js';
+import type { OpenRouterAgentManager } from './providers/openrouter/openrouterAgentManager.js';
 
 type WsSend = (message: Record<string, unknown>) => void;
 
@@ -23,6 +24,7 @@ export interface AssetCache {
 export interface ClientMessageContext {
   store: AgentStateStore;
   runtime?: AgentRuntime;
+  openRouter?: OpenRouterAgentManager;
   cache: AssetCache | null;
   /** Install/uninstall hooks side effect. Needs server url+token known only to cli.ts. */
   onSetHooksEnabled?: SetHooksEnabledSideEffect;
@@ -54,6 +56,23 @@ export function handleClientMessage(
   switch (msg.type) {
     case 'webviewReady':
       handleWebviewReady(send, ctx);
+      break;
+
+    case 'launchOpenRouterAgent':
+      ctx.openRouter?.launchAgent(msg.folderPath as string | undefined);
+      break;
+
+    case 'sendAgentMessage':
+      if (typeof msg.id === 'number' && typeof msg.content === 'string') {
+        void ctx.openRouter?.sendMessage(msg.id, msg.content);
+      }
+      break;
+
+    case 'runComplaintDemo':
+      void ctx.openRouter?.runComplaintDemo(
+        typeof msg.complaintNo === 'number' ? msg.complaintNo : undefined,
+        typeof msg.tone === 'string' ? msg.tone : undefined,
+      );
       break;
 
     case 'saveLayout':
@@ -100,6 +119,25 @@ export function handleClientMessage(
     case 'setHooksInfoShown':
       adapter?.setSetting(KEY_HOOKS_INFO_SHOWN, true);
       break;
+
+    case 'setOpenRouterApiKey': {
+      const apiKey = typeof msg.apiKey === 'string' ? msg.apiKey.trim() : '';
+      const cfg = readConfig();
+      writeConfig({ ...cfg, openRouterApiKey: apiKey });
+      send({
+        type: 'settingsLoaded',
+        soundEnabled: adapter?.getSetting(KEY_SOUND_ENABLED, true) ?? true,
+        lastSeenVersion: adapter?.getSetting(KEY_LAST_SEEN_VERSION, '') ?? '',
+        extensionVersion: process.env.PIXEL_AGENTS_VERSION ?? '',
+        watchAllSessions: adapter?.getSetting(KEY_WATCH_ALL_SESSIONS, false) ?? false,
+        alwaysShowLabels: adapter?.getSetting(KEY_ALWAYS_SHOW_LABELS, false) ?? false,
+        hooksEnabled: adapter?.getSetting(KEY_HOOKS_ENABLED, true) ?? true,
+        hooksInfoShown: adapter?.getSetting(KEY_HOOKS_INFO_SHOWN, false) ?? false,
+        externalAssetDirectories: cfg.externalAssetDirectories,
+        openRouterApiKeyConfigured: apiKey.length > 0,
+      });
+      break;
+    }
 
     case 'addExternalAssetDirectory': {
       const newPath = msg.path as string | undefined;
@@ -186,6 +224,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
     hooksEnabled,
     hooksInfoShown: adapter?.getSetting(KEY_HOOKS_INFO_SHOWN, false) ?? false,
     externalAssetDirectories: cfg.externalAssetDirectories,
+    openRouterApiKeyConfigured: !!(process.env.OPENROUTER_API_KEY ?? cfg.openRouterApiKey),
   });
 
   // Sync runtime refs with the persisted settings so scanners behave correctly
@@ -197,11 +236,14 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
 
   // 5. Restore persisted external agents (standalone only; VS Code handles its own restore)
   runtime?.restoreExternalAgents();
+  ctx.openRouter?.restoreExistingSessions();
 
   // 6. Existing agents (either just restored, or from VS Code adapter if present)
   const agentIds: number[] = [];
   const folderNames: Record<number, string> = {};
   const externalAgents: Record<number, boolean> = {};
+  const providerIds: Record<number, string> = {};
+  const agentNames: Record<number, string> = {};
   for (const [id, agent] of store) {
     agentIds.push(id);
     if (agent.folderName) {
@@ -209,6 +251,12 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
     }
     if (agent.isExternal) {
       externalAgents[id] = true;
+    }
+    if (agent.providerId) {
+      providerIds[id] = agent.providerId;
+    }
+    if (agent.agentName) {
+      agentNames[id] = agent.agentName;
     }
   }
   const seats = adapter?.loadSeats() ?? {};
@@ -218,5 +266,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
     agentMeta: seats,
     folderNames,
     externalAgents,
+    providerIds,
+    agentNames,
   });
 }

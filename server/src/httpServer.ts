@@ -10,6 +10,7 @@ import type { AgentStateStore } from './agentStateStore.js';
 import type { AssetCache, SetHooksEnabledSideEffect } from './clientMessageHandler.js';
 import { handleClientMessage } from './clientMessageHandler.js';
 import { HOOK_API_PREFIX, MAX_HOOK_BODY_SIZE } from './constants.js';
+import type { OpenRouterAgentManager } from './providers/openrouter/openrouterAgentManager.js';
 import type { AgentState } from './types.js';
 
 /** Options for creating the HTTP + WebSocket server. */
@@ -30,6 +31,7 @@ export interface HttpServerOptions {
   staticDir?: string;
   /** Cached assets loaded at startup (standalone only) */
   assetCache?: AssetCache;
+  openRouter?: OpenRouterAgentManager;
   /** Callback when a hook event is received */
   onHookEvent?: (providerId: string, event: Record<string, unknown>) => void;
   /** Invoked when setHooksEnabled is toggled via WebSocket. Standalone installs/uninstalls hooks here. */
@@ -161,6 +163,7 @@ function registerWebSocketRoute(app: FastifyInstance, options: HttpServerOptions
         parentAgentId: agent.leadAgentId,
         teamName: agent.teamName,
         hooksOnly: agent.hooksOnly || undefined,
+        providerId: agent.providerId,
       });
     };
 
@@ -186,6 +189,7 @@ function registerWebSocketRoute(app: FastifyInstance, options: HttpServerOptions
         handleClientMessage(msg, (m) => safeSend(socket, m), {
           store,
           runtime: options.runtime,
+          openRouter: options.openRouter,
           cache: options.assetCache ?? null,
           onSetHooksEnabled: options.onSetHooksEnabled,
         });

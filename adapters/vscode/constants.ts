@@ -18,6 +18,9 @@ export const GLOBAL_KEY_HOOKS_INFO_SHOWN = 'pixel-agents.hooksInfoShown';
 // ── VS Code Settings (contributes.configuration keys) ───────
 export const CONFIG_KEY_AUTO_SHOW_PANEL = 'pixel-agents.autoShowPanel';
 export const CONFIG_KEY_AUTO_SPAWN_AGENT = 'pixel-agents.autoSpawnAgent';
+export const CONFIG_KEY_OPENROUTER_API_KEY = 'pixel-agents.openrouter.apiKey';
+export const CONFIG_KEY_OPENROUTER_MODEL = 'pixel-agents.openrouter.model';
+export const CONFIG_KEY_OPENROUTER_BASE_URL = 'pixel-agents.openrouter.baseUrl';
 
 // ── VS Code Identifiers ─────────────────────────────────────
 export const VIEW_ID = 'pixel-agents.panelView';

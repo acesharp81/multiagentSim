@@ -265,6 +265,7 @@ export function persistAgents(agents: AgentStateStore, adapter: StateAdapter): v
       jsonlFile: agent.jsonlFile,
       projectDir: agent.projectDir,
       folderName: agent.folderName,
+      providerId: agent.providerId,
       teamName: agent.teamName,
       agentName: agent.agentName,
       isTeamLead: agent.isTeamLead,
@@ -314,8 +315,12 @@ export function restoreAgents(
 
     let terminal: vscode.Terminal | undefined;
     const isExternal = p.isExternal ?? false;
+    const isOpenRouter = p.providerId === 'openrouter';
 
-    if (isExternal) {
+    if (isOpenRouter) {
+      // Managed OpenRouter agents have no terminal or transcript. Restore the
+      // character only; the in-memory conversation starts fresh after reload.
+    } else if (isExternal) {
       // External agents — restore if JSONL file still exists on disk
       try {
         if (!fs.existsSync(p.jsonlFile)) continue;
@@ -350,7 +355,9 @@ export function restoreAgents(
       linesProcessed: 0,
       seenUnknownRecordTypes: new Set(),
       folderName: p.folderName,
-      hookDelivered: false,
+      hookDelivered: isOpenRouter,
+      hooksOnly: isOpenRouter || undefined,
+      providerId: p.providerId,
       inputTokens: 0,
       outputTokens: 0,
       teamName: p.teamName,
@@ -361,8 +368,12 @@ export function restoreAgents(
     };
 
     store.set(p.id, agent);
-    knownJsonlFiles.add(p.jsonlFile);
-    if (isExternal) {
+    if (!isOpenRouter) {
+      knownJsonlFiles.add(p.jsonlFile);
+    }
+    if (isOpenRouter) {
+      console.log(`[Pixel Agents] OpenRouter: Agent ${p.id} - restored managed session`);
+    } else if (isExternal) {
       console.log(
         `[Pixel Agents] Terminal: Agent ${p.id} - restored external → ${path.basename(p.jsonlFile)}`,
       );
@@ -384,6 +395,10 @@ export function restoreAgents(
     restoredProjectDir = p.projectDir;
 
     // Start file watching if JSONL exists, skipping to end of file
+    if (isOpenRouter) {
+      continue;
+    }
+
     try {
       if (fs.existsSync(p.jsonlFile)) {
         const stat = fs.statSync(p.jsonlFile);
@@ -504,12 +519,20 @@ export function sendExistingAgents(
   // Include folderName and isExternal per agent
   const folderNames: Record<number, string> = {};
   const externalAgents: Record<number, boolean> = {};
+  const providerIds: Record<number, string> = {};
+  const agentNames: Record<number, string> = {};
   for (const [id, agent] of agents) {
     if (agent.folderName) {
       folderNames[id] = agent.folderName;
     }
     if (agent.isExternal) {
       externalAgents[id] = true;
+    }
+    if (agent.providerId) {
+      providerIds[id] = agent.providerId;
+    }
+    if (agent.agentName) {
+      agentNames[id] = agent.agentName;
     }
   }
   console.log(
@@ -522,6 +545,8 @@ export function sendExistingAgents(
     agentMeta,
     folderNames,
     externalAgents,
+    providerIds,
+    agentNames,
   });
   // Note: sendCurrentAgentStatuses is called separately AFTER layoutLoaded
   // so that agentStatus/agentToolStart messages arrive after characters are created.

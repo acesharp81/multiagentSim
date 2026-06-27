@@ -19,6 +19,8 @@ export type ServerMessage =
   | AgentToolsClear
   | AgentToolPermission
   | AgentToolPermissionClear
+  | AgentMessage
+  | AgentHandoff
   | SubagentToolStart
   | SubagentToolDone
   | SubagentClear
@@ -39,6 +41,10 @@ export type ServerMessage =
 export type ClientMessage =
   | WebviewReady
   | LaunchAgent
+  | LaunchOpenRouterAgent
+  | SetOpenRouterApiKey
+  | SendAgentMessage
+  | RunComplaintDemo
   | FocusAgent
   | CloseAgent
   | SaveAgentSeats
@@ -67,6 +73,7 @@ export interface AgentCreated {
   id: number;
   folderName?: string;
   isExternal?: boolean;
+  providerId?: string;
 }
 
 export interface AgentClosed {
@@ -85,6 +92,8 @@ export interface ExistingAgents {
   agentMeta: Record<string, AgentSeatMeta>;
   folderNames: Record<string, string>;
   externalAgents: Record<string, boolean>;
+  providerIds?: Record<string, string>;
+  agentNames?: Record<string, string>;
 }
 
 export interface AgentSeatMeta {
@@ -131,6 +140,29 @@ export interface AgentToolPermission {
 export interface AgentToolPermissionClear {
   type: 'agentToolPermissionClear';
   id: number;
+}
+
+export interface AgentMessage {
+  type: 'agentMessage';
+  id: number;
+  role: AgentMessageRole;
+  content: string;
+  senderId?: number;
+  detail?: AgentMessageDetail;
+}
+
+export type AgentMessageRole = 'user' | 'assistant' | 'system';
+
+export interface AgentMessageDetail {
+  input?: string;
+  output?: string;
+}
+
+export interface AgentHandoff {
+  type: 'agentHandoff';
+  fromId: number;
+  toId: number;
+  action: string;
 }
 
 export interface SubagentToolStart {
@@ -257,6 +289,7 @@ export interface SettingsLoaded {
   hooksEnabled: boolean;
   hooksInfoShown: boolean;
   externalAssetDirectories: string[];
+  openRouterApiKeyConfigured?: boolean;
 }
 
 export interface ExternalAssetDirectoriesUpdated {
@@ -287,6 +320,28 @@ export interface LaunchAgent {
   type: 'launchAgent';
   folderPath?: string;
   bypassPermissions?: boolean;
+}
+
+export interface LaunchOpenRouterAgent {
+  type: 'launchOpenRouterAgent';
+  folderPath?: string;
+}
+
+export interface SetOpenRouterApiKey {
+  type: 'setOpenRouterApiKey';
+  apiKey: string;
+}
+
+export interface SendAgentMessage {
+  type: 'sendAgentMessage';
+  id: number;
+  content: string;
+}
+
+export interface RunComplaintDemo {
+  type: 'runComplaintDemo';
+  complaintNo?: number;
+  tone?: string;
 }
 
 export interface FocusAgent {

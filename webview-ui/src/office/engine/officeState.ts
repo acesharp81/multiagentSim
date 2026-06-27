@@ -488,6 +488,33 @@ export class OfficeState {
     return true;
   }
 
+  walkToAgentForHandoff(fromId: number, toId: number): boolean {
+    // Complaint demo change: 데이터 이관은 캐릭터가 실제로 만나야 한다는 규칙을
+    // 시각화하기 위해 전달자를 수신자 주변 walkable tile로 이동시킨다.
+    const from = this.characters.get(fromId);
+    const to = this.characters.get(toId);
+    if (!from || !to || from.isSubagent) return false;
+
+    const candidates = [
+      { col: to.tileCol, row: to.tileRow + 1 },
+      { col: to.tileCol, row: to.tileRow - 1 },
+      { col: to.tileCol + 1, row: to.tileRow },
+      { col: to.tileCol - 1, row: to.tileRow },
+    ].sort(
+      (a, b) =>
+        Math.abs(a.col - from.tileCol) +
+        Math.abs(a.row - from.tileRow) -
+        (Math.abs(b.col - from.tileCol) + Math.abs(b.row - from.tileRow)),
+    );
+
+    for (const target of candidates) {
+      if (this.walkToTile(fromId, target.col, target.row)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Create a sub-agent character with the parent's palette. Returns the sub-agent ID. */
   addSubagent(parentAgentId: number, parentToolId: string): number {
     const key = `${parentAgentId}:${parentToolId}`;

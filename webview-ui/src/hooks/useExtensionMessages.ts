@@ -24,6 +24,16 @@ export interface SubagentCharacter {
   label: string;
 }
 
+export interface AgentChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  senderId?: number;
+  detail?: {
+    input?: string;
+    output?: string;
+  };
+}
+
 interface FurnitureAsset {
   id: string;
   name: string;
@@ -57,6 +67,8 @@ interface ExtensionMessageState {
   selectedAgent: number | null;
   agentTools: Record<number, ToolActivity[]>;
   agentStatuses: Record<number, string>;
+  agentMessages: Record<number, AgentChatMessage[]>;
+  agentProviderIds: Record<number, string>;
   subagentTools: Record<number, Record<string, ToolActivity[]>>;
   subagentCharacters: SubagentCharacter[];
   layoutReady: boolean;
@@ -72,6 +84,7 @@ interface ExtensionMessageState {
   hooksEnabled: boolean;
   setHooksEnabled: (v: boolean) => void;
   hooksInfoShown: boolean;
+  openRouterApiKeyConfigured: boolean;
 }
 
 function saveAgentSeats(os: OfficeState): void {
@@ -92,6 +105,8 @@ export function useExtensionMessages(
   const [selectedAgent, setSelectedAgent] = useState<number | null>(null);
   const [agentTools, setAgentTools] = useState<Record<number, ToolActivity[]>>({});
   const [agentStatuses, setAgentStatuses] = useState<Record<number, string>>({});
+  const [agentMessages, setAgentMessages] = useState<Record<number, AgentChatMessage[]>>({});
+  const [agentProviderIds, setAgentProviderIds] = useState<Record<number, string>>({});
   const [subagentTools, setSubagentTools] = useState<
     Record<number, Record<string, ToolActivity[]>>
   >({});
@@ -109,6 +124,7 @@ export function useExtensionMessages(
   const [alwaysShowLabels, setAlwaysShowLabels] = useState(false);
   const [hooksEnabled, setHooksEnabled] = useState(true);
   const [hooksInfoShown, setHooksInfoShown] = useState(true);
+  const [openRouterApiKeyConfigured, setOpenRouterApiKeyConfigured] = useState(false);
 
   // Track whether initial layout has been loaded (ref to avoid re-render)
   const layoutReadyRef = useRef(false);
@@ -121,6 +137,7 @@ export function useExtensionMessages(
       hueShift?: number;
       seatId?: string;
       folderName?: string;
+      agentName?: string;
     }> = [];
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -173,6 +190,10 @@ export function useExtensionMessages(
         // Add buffered agents now that layout (and seats) are correct
         for (const p of pendingAgents) {
           os.addAgent(p.id, p.palette, p.hueShift, p.seatId, true, p.folderName);
+          const ch = os.characters.get(p.id);
+          if (ch && p.agentName) {
+            ch.agentName = p.agentName;
+          }
         }
         pendingAgents = [];
         layoutReadyRef.current = true;
@@ -187,10 +208,14 @@ export function useExtensionMessages(
         const id = msg.id as number;
         const folderName = msg.folderName as string | undefined;
         const isTeammate = msg.isTeammate as boolean | undefined;
+        const providerId = msg.providerId as string | undefined;
         const teammateName = msg.teammateName as string | undefined;
         const teammateParentId = msg.parentAgentId as number | undefined;
         const teamName = msg.teamName as string | undefined;
         setAgents((prev) => (prev.includes(id) ? prev : [...prev, id]));
+        if (providerId) {
+          setAgentProviderIds((prev) => ({ ...prev, [id]: providerId }));
+        }
         // Don't auto-select teammates (keep focus on lead)
         if (!isTeammate) {
           setSelectedAgent(id);
@@ -211,6 +236,10 @@ export function useExtensionMessages(
           }
         } else {
           os.addAgent(id, undefined, undefined, undefined, undefined, folderName);
+          const ch = os.characters.get(id);
+          if (ch && teammateName) {
+            ch.agentName = teammateName;
+          }
         }
         saveAgentSeats(os);
       } else if (msg.type === 'agentClosed') {
@@ -224,6 +253,18 @@ export function useExtensionMessages(
           return next;
         });
         setAgentStatuses((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setAgentMessages((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setAgentProviderIds((prev) => {
           if (!(id in prev)) return prev;
           const next = { ...prev };
           delete next[id];
@@ -246,6 +287,8 @@ export function useExtensionMessages(
           { palette?: number; hueShift?: number; seatId?: string }
         >;
         const folderNames = (msg.folderNames || {}) as Record<number, string>;
+        const providerIds = (msg.providerIds || {}) as Record<number, string>;
+        const agentNames = (msg.agentNames || {}) as Record<number, string>;
         // Buffer agents — they'll be added in layoutLoaded after seats are built
         for (const id of incoming) {
           const m = meta[id];
@@ -255,6 +298,7 @@ export function useExtensionMessages(
             hueShift: m?.hueShift,
             seatId: m?.seatId,
             folderName: folderNames[id],
+            agentName: agentNames[id],
           });
         }
         setAgents((prev) => {
@@ -267,6 +311,7 @@ export function useExtensionMessages(
           }
           return merged.sort((a, b) => a - b);
         });
+        setAgentProviderIds((prev) => ({ ...prev, ...providerIds }));
       } else if (msg.type === 'agentToolStart') {
         const id = msg.id as number;
         const toolId = msg.toolId as string;
@@ -349,6 +394,37 @@ export function useExtensionMessages(
       } else if (msg.type === 'agentSelected') {
         const id = msg.id as number;
         setSelectedAgent(id);
+      } else if (msg.type === 'agentMessage') {
+        const id = msg.id as number;
+        const role = msg.role as AgentChatMessage['role'];
+        const content = msg.content as string;
+        const senderId = msg.senderId as number | undefined;
+        // Detail popover change: action-only chat rows can carry hidden
+        // input/output payloads for inspection without exposing them inline.
+        const detail =
+          msg.detail && typeof msg.detail === 'object'
+            ? ({
+                input: typeof msg.detail.input === 'string' ? msg.detail.input : undefined,
+                output: typeof msg.detail.output === 'string' ? msg.detail.output : undefined,
+              } satisfies AgentChatMessage['detail'])
+            : undefined;
+        if (typeof id === 'number' && typeof content === 'string') {
+          setAgentMessages((prev) => ({
+            ...prev,
+            [id]: [...(prev[id] ?? []), { role, content, senderId, detail }],
+          }));
+        }
+      } else if (msg.type === 'agentHandoff') {
+        // Complaint demo change: 서버의 A -> B 데이터 이관 이벤트를 실제 캐릭터
+        // 이동으로 표현한다. 이후 서버가 다음 업무 호출 전 대기하므로 "만난 뒤 전달"
+        // 순서가 시연 화면에서 보인다.
+        const fromId = msg.fromId as number;
+        const toId = msg.toId as number;
+        if (typeof fromId === 'number' && typeof toId === 'number') {
+          os.walkToAgentForHandoff(fromId, toId);
+          os.setAgentActive(fromId, true);
+          window.setTimeout(() => os.setAgentActive(fromId, false), 2400);
+        }
       } else if (msg.type === 'agentStatus') {
         const id = msg.id as number;
         const status = msg.status as string;
@@ -516,6 +592,9 @@ export function useExtensionMessages(
         if (typeof msg.hooksInfoShown === 'boolean') {
           setHooksInfoShown(msg.hooksInfoShown as boolean);
         }
+        if (typeof msg.openRouterApiKeyConfigured === 'boolean') {
+          setOpenRouterApiKeyConfigured(msg.openRouterApiKeyConfigured as boolean);
+        }
         if (Array.isArray(msg.externalAssetDirectories)) {
           setExternalAssetDirectories(msg.externalAssetDirectories as string[]);
         }
@@ -566,6 +645,8 @@ export function useExtensionMessages(
     selectedAgent,
     agentTools,
     agentStatuses,
+    agentMessages,
+    agentProviderIds,
     subagentTools,
     subagentCharacters,
     layoutReady,
@@ -581,5 +662,6 @@ export function useExtensionMessages(
     hooksEnabled,
     setHooksEnabled,
     hooksInfoShown,
+    openRouterApiKeyConfigured,
   };
 }

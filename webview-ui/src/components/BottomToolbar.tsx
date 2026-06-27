@@ -9,25 +9,33 @@ import { Dropdown, DropdownItem } from './ui/Dropdown.js';
 interface BottomToolbarProps {
   isEditMode: boolean;
   onOpenClaude: () => void;
+  onOpenOpenRouter: () => void;
+  onRunComplaintDemo: () => void;
   onToggleEditMode: () => void;
   isSettingsOpen: boolean;
   onToggleSettings: () => void;
   workspaceFolders: WorkspaceFolder[];
+  openRouterApiKeyConfigured: boolean;
 }
 
 export function BottomToolbar({
   isEditMode,
   onOpenClaude,
+  onOpenOpenRouter,
+  onRunComplaintDemo,
   onToggleEditMode,
   isSettingsOpen,
   onToggleSettings,
   workspaceFolders,
+  openRouterApiKeyConfigured,
 }: BottomToolbarProps) {
   const [isFolderPickerOpen, setIsFolderPickerOpen] = useState(false);
   const [isBypassMenuOpen, setIsBypassMenuOpen] = useState(false);
+  const [openRouterApiKey, setOpenRouterApiKey] = useState('');
+  const [openRouterSaved, setOpenRouterSaved] = useState(false);
   const folderPickerRef = useRef<HTMLDivElement>(null);
   const pendingBypassRef = useRef(false);
-  // Close folder picker / bypass menu on outside click
+
   useEffect(() => {
     if (!isFolderPickerOpen && !isBypassMenuOpen) return;
     const handleClick = (e: MouseEvent) => {
@@ -81,59 +89,112 @@ export function BottomToolbar({
     }
   };
 
+  const saveOpenRouterApiKey = () => {
+    const apiKey = openRouterApiKey.trim();
+    if (!apiKey) return;
+    transport.send({ type: 'setOpenRouterApiKey', apiKey });
+    setOpenRouterApiKey('');
+    setOpenRouterSaved(true);
+    window.setTimeout(() => setOpenRouterSaved(false), 1800);
+  };
+
   return (
-    <div className="absolute bottom-10 left-10 z-20 flex items-center gap-4 pixel-panel p-4">
-      {/* Hide + Agent in standalone browser mode (no terminal to interact with) */}
-      {!isBrowserRuntime && (
-        <div
-          ref={folderPickerRef}
-          className="relative"
-          onMouseEnter={handleAgentHover}
-          onMouseLeave={handleAgentLeave}
-        >
+    <div className="absolute bottom-10 left-10 z-20 flex flex-col gap-3">
+      <div className="pixel-panel p-4">
+        <div className="flex items-center gap-3">
+          <span className="shrink-0 text-xs text-text-muted">API Key:</span>
+          <input
+            type="password"
+            value={openRouterApiKey}
+            onChange={(e) => {
+              setOpenRouterApiKey(e.target.value);
+              setOpenRouterSaved(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                saveOpenRouterApiKey();
+              }
+            }}
+            className="h-12 w-192 bg-bg text-text border-2 border-border px-3 text-xs outline-none"
+            placeholder={
+              openRouterApiKeyConfigured ? 'OpenRouter API key saved' : 'Enter OpenRouter API key'
+            }
+            autoComplete="off"
+          />
           <Button
             variant="accent"
-            onClick={handleAgentClick}
-            className={
-              isFolderPickerOpen || isBypassMenuOpen
-                ? 'bg-accent-bright'
-                : 'bg-accent hover:bg-accent-bright'
-            }
+            size="sm"
+            onClick={saveOpenRouterApiKey}
+            disabled={!openRouterApiKey.trim()}
+            title="Save OpenRouter API key"
           >
-            + Agent
+            Save
           </Button>
-          <Dropdown isOpen={isBypassMenuOpen}>
-            <DropdownItem onClick={() => handleBypassSelect(true)}>
-              Skip permissions mode <span className="text-2xs text-warning">⚠</span>
-            </DropdownItem>
-          </Dropdown>
-          <Dropdown isOpen={isFolderPickerOpen} className="min-w-128">
-            {workspaceFolders.map((folder) => (
-              <DropdownItem
-                key={folder.path}
-                onClick={() => handleFolderSelect(folder)}
-                className="text-base"
-              >
-                {folder.name}
-              </DropdownItem>
-            ))}
-          </Dropdown>
+          <span className="min-w-32 text-2xs text-text-muted">
+            {openRouterSaved ? 'Saved' : openRouterApiKeyConfigured ? 'Configured' : 'Not set'}
+          </span>
         </div>
-      )}
-      <Button
-        variant={isEditMode ? 'active' : 'default'}
-        onClick={onToggleEditMode}
-        title="Edit office layout"
-      >
-        Layout
-      </Button>
-      <Button
-        variant={isSettingsOpen ? 'active' : 'default'}
-        onClick={onToggleSettings}
-        title="Settings"
-      >
-        Settings
-      </Button>
+      </div>
+
+      <div className="flex items-center gap-4 pixel-panel p-4">
+        {!isBrowserRuntime && (
+          <div
+            ref={folderPickerRef}
+            className="relative"
+            onMouseEnter={handleAgentHover}
+            onMouseLeave={handleAgentLeave}
+          >
+            <Button
+              variant="accent"
+              onClick={handleAgentClick}
+              className={
+                isFolderPickerOpen || isBypassMenuOpen
+                  ? 'bg-accent-bright'
+                  : 'bg-accent hover:bg-accent-bright'
+              }
+            >
+              + Agent
+            </Button>
+            <Dropdown isOpen={isBypassMenuOpen}>
+              <DropdownItem onClick={() => handleBypassSelect(true)}>
+                Skip permissions mode <span className="text-2xs text-warning">!</span>
+              </DropdownItem>
+            </Dropdown>
+            <Dropdown isOpen={isFolderPickerOpen} className="min-w-128">
+              {workspaceFolders.map((folder) => (
+                <DropdownItem
+                  key={folder.path}
+                  onClick={() => handleFolderSelect(folder)}
+                  className="text-base"
+                >
+                  {folder.name}
+                </DropdownItem>
+              ))}
+            </Dropdown>
+          </div>
+        )}
+        <Button variant="accent" onClick={onOpenOpenRouter} title="Launch OpenRouter agent">
+          + OpenRouter
+        </Button>
+        <Button variant="accent" onClick={onRunComplaintDemo} title="Run complaint supervisor demo">
+          Complaint Demo
+        </Button>
+        <Button
+          variant={isEditMode ? 'active' : 'default'}
+          onClick={onToggleEditMode}
+          title="Edit office layout"
+        >
+          Layout
+        </Button>
+        <Button
+          variant={isSettingsOpen ? 'active' : 'default'}
+          onClick={onToggleSettings}
+          title="Settings"
+        >
+          Settings
+        </Button>
+      </div>
     </div>
   );
 }

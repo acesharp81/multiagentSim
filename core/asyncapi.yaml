@@ -91,6 +91,8 @@ components:
         - $ref: '#/components/schemas/AgentToolsClear'
         - $ref: '#/components/schemas/AgentToolPermission'
         - $ref: '#/components/schemas/AgentToolPermissionClear'
+        - $ref: '#/components/schemas/AgentMessage'
+        - $ref: '#/components/schemas/AgentHandoff'
         # Sub-agent activity
         - $ref: '#/components/schemas/SubagentToolStart'
         - $ref: '#/components/schemas/SubagentToolDone'
@@ -119,6 +121,10 @@ components:
       oneOf:
         - $ref: '#/components/schemas/WebviewReady'
         - $ref: '#/components/schemas/LaunchAgent'
+        - $ref: '#/components/schemas/LaunchOpenRouterAgent'
+        - $ref: '#/components/schemas/SetOpenRouterApiKey'
+        - $ref: '#/components/schemas/SendAgentMessage'
+        - $ref: '#/components/schemas/RunComplaintDemo'
         - $ref: '#/components/schemas/FocusAgent'
         - $ref: '#/components/schemas/CloseAgent'
         - $ref: '#/components/schemas/SaveAgentSeats'
@@ -175,6 +181,8 @@ components:
           type: string
         isExternal:
           type: boolean
+        providerId:
+          type: string
 
     AgentClosed:
       description: An agent has been removed from the office.
@@ -227,6 +235,16 @@ components:
           description: Map of agent ID (string) to external flag.
           additionalProperties:
             type: boolean
+        providerIds:
+          type: object
+          description: Map of agent ID (string) to provider ID.
+          additionalProperties:
+            type: string
+        agentNames:
+          type: object
+          description: Map of agent ID (string) to display name.
+          additionalProperties:
+            type: string
 
     AgentStatus:
       description: Active vs waiting state for an agent (drives character animation).
@@ -319,6 +337,55 @@ components:
           const: agentToolPermissionClear
         id:
           type: integer
+
+    AgentMessage:
+      description: Chat transcript message for a managed agent.
+      type: object
+      additionalProperties: false
+      required: [type, id, role, content]
+      properties:
+        type:
+          const: agentMessage
+        id:
+          type: integer
+        role:
+          $ref: '#/components/schemas/AgentMessageRole'
+        content:
+          type: string
+        senderId:
+          type: integer
+        detail:
+          $ref: '#/components/schemas/AgentMessageDetail'
+
+    AgentMessageDetail:
+      description: Hidden input/output detail shown from a chat action popover.
+      type: object
+      additionalProperties: false
+      properties:
+        input:
+          type: string
+        output:
+          type: string
+
+    AgentHandoff:
+      description: Visual handoff from one agent to another before downstream work can begin.
+      type: object
+      additionalProperties: false
+      required: [type, fromId, toId, action]
+      properties:
+        type:
+          const: agentHandoff
+        fromId:
+          type: integer
+        toId:
+          type: integer
+        action:
+          type: string
+
+    AgentMessageRole:
+      description: Role for a managed-agent chat transcript message.
+      type: string
+      enum: [user, assistant, system]
 
     SubagentToolStart:
       description: Sub-agent (e.g. Task) started a tool.
@@ -615,6 +682,8 @@ components:
           type: array
           items:
             type: string
+        openRouterApiKeyConfigured:
+          type: boolean
 
     ExternalAssetDirectoriesUpdated:
       description: External asset directory list changed (after add/remove).
@@ -680,6 +749,57 @@ components:
           description: Workspace folder path (for multi-root workspaces).
         bypassPermissions:
           type: boolean
+
+    LaunchOpenRouterAgent:
+      description: Launch a managed OpenRouter agent.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: launchOpenRouterAgent
+        folderPath:
+          type: string
+          description: Workspace folder path (for multi-root workspaces).
+
+    SendAgentMessage:
+      description: Send a user message to a managed agent.
+      type: object
+      additionalProperties: false
+      required: [type, id, content]
+      properties:
+        type:
+          const: sendAgentMessage
+        id:
+          type: integer
+        content:
+          type: string
+
+    SetOpenRouterApiKey:
+      description: Persist the OpenRouter API key from the webview UI.
+      type: object
+      additionalProperties: false
+      required: [type, apiKey]
+      properties:
+        type:
+          const: setOpenRouterApiKey
+        apiKey:
+          type: string
+
+    RunComplaintDemo:
+      description: Run the built-in supervisor plus four sub-agent complaint workflow demo.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: runComplaintDemo
+        complaintNo:
+          type: integer
+          minimum: 1
+          maximum: 40
+        tone:
+          type: string
 
     FocusAgent:
       description: Focus an agent's terminal.

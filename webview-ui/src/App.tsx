@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { toMajorMinor } from './changelogData.js';
+import { type AgentChatMeta, AgentChatPanel } from './components/AgentChatPanel.js';
 import { BottomToolbar } from './components/BottomToolbar.js';
 import { ChangelogModal } from './components/ChangelogModal.js';
 import { DebugView } from './components/DebugView.js';
@@ -66,6 +67,8 @@ function App() {
     selectedAgent,
     agentTools,
     agentStatuses,
+    agentMessages,
+    agentProviderIds,
     subagentTools,
     subagentCharacters,
     layoutReady,
@@ -81,6 +84,7 @@ function App() {
     hooksEnabled,
     setHooksEnabled,
     hooksInfoShown,
+    openRouterApiKeyConfigured,
   } = useExtensionMessages(getOfficeState, editor.setLastSavedLayout, isEditDirty);
 
   // Show migration notice once layout reset is detected
@@ -123,6 +127,24 @@ function App() {
     transport.send({ type: 'focusAgent', id });
   }, []);
 
+  const handleOpenOpenRouter = useCallback(() => {
+    transport.send({ type: 'launchOpenRouterAgent' });
+  }, []);
+
+  const handleRunComplaintDemo = useCallback(() => {
+    // Complaint demo change: Supervisor에게 민원번호와 답변 톤을 전달해
+    // 5-agent 민원 처리 workflow를 시작한다. 비워두면 중립 톤을 사용한다.
+    const complaintNoRaw = window.prompt('처리할 민원번호를 입력하세요 (1-40).', '1');
+    if (complaintNoRaw === null) return;
+    const complaintNo = Number.parseInt(complaintNoRaw, 10);
+    const tone = window.prompt('답변 톤을 입력하세요. 예: 친절, 중립, 간결, 단호', '중립');
+    transport.send({
+      type: 'runComplaintDemo',
+      complaintNo: Number.isFinite(complaintNo) ? complaintNo : 1,
+      tone: tone?.trim() || '중립',
+    });
+  }, []);
+
   const containerRef = useRef<HTMLDivElement>(null);
 
   const [editorTickForKeyboard, setEditorTickForKeyboard] = useState(0);
@@ -151,6 +173,17 @@ function App() {
   }, []);
 
   const officeState = getOfficeState();
+  const chatAgentMeta = Object.fromEntries(
+    officeState.getCharacters().map((ch) => [
+      ch.id,
+      {
+        name: ch.agentName || ch.folderName || `Agent #${ch.id}`,
+        color: agentColor(ch.id, ch.palette),
+        palette: ch.palette,
+        hueShift: ch.hueShift,
+      } satisfies AgentChatMeta,
+    ]),
+  ) as Record<number, AgentChatMeta>;
 
   // Force dependency on editorTickForKeyboard to propagate keyboard-triggered re-renders
   void editorTickForKeyboard;
@@ -336,10 +369,22 @@ function App() {
       <BottomToolbar
         isEditMode={editor.isEditMode}
         onOpenClaude={editor.handleOpenClaude}
+        onOpenOpenRouter={handleOpenOpenRouter}
+        onRunComplaintDemo={handleRunComplaintDemo}
         onToggleEditMode={editor.handleToggleEditMode}
         isSettingsOpen={isSettingsOpen}
         onToggleSettings={() => setIsSettingsOpen((v) => !v)}
         workspaceFolders={workspaceFolders}
+        openRouterApiKeyConfigured={openRouterApiKeyConfigured}
+      />
+      <AgentChatPanel
+        selectedAgent={
+          selectedAgent !== null && agentProviderIds[selectedAgent] === 'openrouter'
+            ? selectedAgent
+            : null
+        }
+        messages={agentMessages}
+        agentMeta={chatAgentMeta}
       />
 
       <VersionIndicator
@@ -382,6 +427,18 @@ function App() {
       )}
     </div>
   );
+}
+
+function agentColor(id: number, palette: number): string {
+  const colors = [
+    'var(--color-accent-bright)',
+    'var(--color-status-active)',
+    'var(--color-status-success)',
+    'var(--color-warning)',
+    'var(--color-danger)',
+    'var(--color-accent)',
+  ];
+  return colors[Math.abs(id + palette) % colors.length];
 }
 
 export default App;

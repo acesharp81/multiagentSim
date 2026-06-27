@@ -38,6 +38,7 @@ import {
   writeLayoutToFile,
 } from '../../server/src/layoutPersistence.js';
 import { claudeProvider, copyHookScript } from '../../server/src/providers/index.js';
+import { OpenRouterAgentManager } from '../../server/src/providers/openrouter/openrouterAgentManager.js';
 import { PixelAgentsServer } from '../../server/src/server.js';
 import {
   getProjectDirPath,
@@ -50,6 +51,9 @@ import {
 import {
   CONFIG_KEY_AUTO_SHOW_PANEL,
   CONFIG_KEY_AUTO_SPAWN_AGENT,
+  CONFIG_KEY_OPENROUTER_API_KEY,
+  CONFIG_KEY_OPENROUTER_BASE_URL,
+  CONFIG_KEY_OPENROUTER_MODEL,
   GLOBAL_KEY_ALWAYS_SHOW_LABELS,
   GLOBAL_KEY_HOOKS_ENABLED,
   GLOBAL_KEY_HOOKS_INFO_SHOWN,
@@ -79,6 +83,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
   // Shared agent lifecycle core (timer Maps, scanners, hook handler, dismissal tracker)
   private runtime: AgentRuntime;
+  private openRouter: OpenRouterAgentManager;
 
   // Global session scanning dismissal tracking
   private globalDismissedFiles = new Set<string>();
@@ -117,6 +122,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         parentAgentId: agent.leadAgentId,
         teamName: agent.teamName,
         hooksOnly: agent.hooksOnly || undefined,
+        providerId: agent.providerId,
       });
     });
     this.store.on('agentRemoved', (id) => {
@@ -130,6 +136,21 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
     // Create shared runtime (owns timer Maps, scanners, hook handler, dismissal tracker)
     this.runtime = new AgentRuntime(this.store, claudeProvider);
+    this.openRouter = new OpenRouterAgentManager(this.store, {
+      getConfig: () => {
+        const config = vscode.workspace.getConfiguration();
+        return {
+          apiKey:
+            process.env.OPENROUTER_API_KEY ?? config.get<string>(CONFIG_KEY_OPENROUTER_API_KEY, ''),
+          model: config.get<string>(CONFIG_KEY_OPENROUTER_MODEL, 'google/gemini-2.5-flash'),
+          baseUrl: config.get<string>(
+            CONFIG_KEY_OPENROUTER_BASE_URL,
+            'https://openrouter.ai/api/v1',
+          ),
+        };
+      },
+      getDefaultCwd: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir(),
+    });
 
     this.initServer();
   }
@@ -168,7 +189,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     });
 
     this.pixelAgentsServer
-      .start({ store: this.store, embedded: true })
+      .start({ store: this.store, embedded: true, openRouter: this.openRouter })
       .then((config) => {
         // Server always starts regardless of hooks-enabled state.
         // It's the foundation for WebSocket transport and health monitoring.
@@ -221,11 +242,42 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             this.runtime.registerAgent(agent.sessionId, id);
           }
         }
+      } else if (message.type === 'launchOpenRouterAgent') {
+        this.openRouter.launchAgent(message.folderPath as string | undefined);
+      } else if (message.type === 'sendAgentMessage') {
+        if (typeof message.id === 'number' && typeof message.content === 'string') {
+          void this.openRouter.sendMessage(message.id, message.content);
+        }
+      } else if (message.type === 'runComplaintDemo') {
+        void this.openRouter.runComplaintDemo(
+          typeof message.complaintNo === 'number' ? message.complaintNo : undefined,
+          typeof message.tone === 'string' ? message.tone : undefined,
+        );
+      } else if (message.type === 'setOpenRouterApiKey') {
+        const apiKey = typeof message.apiKey === 'string' ? message.apiKey.trim() : '';
+        await vscode.workspace
+          .getConfiguration()
+          .update(CONFIG_KEY_OPENROUTER_API_KEY, apiKey, vscode.ConfigurationTarget.Global);
+        this.webview?.postMessage({
+          type: 'settingsLoaded',
+          soundEnabled: this.adapter.getSetting<boolean>(GLOBAL_KEY_SOUND_ENABLED, true),
+          lastSeenVersion: this.adapter.getSetting<string>(GLOBAL_KEY_LAST_SEEN_VERSION, ''),
+          extensionVersion:
+            (this.context.extension.packageJSON as { version?: string }).version ?? '',
+          watchAllSessions: this.adapter.getSetting<boolean>(GLOBAL_KEY_WATCH_ALL_SESSIONS, false),
+          alwaysShowLabels: this.adapter.getSetting<boolean>(GLOBAL_KEY_ALWAYS_SHOW_LABELS, false),
+          hooksEnabled: this.adapter.getSetting<boolean>(GLOBAL_KEY_HOOKS_ENABLED, true),
+          hooksInfoShown: this.adapter.getSetting<boolean>(GLOBAL_KEY_HOOKS_INFO_SHOWN, false),
+          externalAssetDirectories: readConfig().externalAssetDirectories,
+          openRouterApiKeyConfigured: apiKey.length > 0,
+        });
       } else if (message.type === 'focusAgent') {
         const agent = this.store.get(message.id);
         if (agent) {
           if (agent.terminalRef) {
             agent.terminalRef.show();
+          } else if (agent.providerId === 'openrouter') {
+            this.sendOrBuffer({ type: 'agentSelected', id: agent.id });
           } else if (agent.leadAgentId !== undefined) {
             // Teammate (tmux): focus the lead's terminal instead
             const lead = this.store.get(agent.leadAgentId);
@@ -237,7 +289,9 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       } else if (message.type === 'closeAgent') {
         const agent = this.store.get(message.id);
         if (agent) {
-          if (agent.terminalRef) {
+          if (agent.providerId === 'openrouter') {
+            this.openRouter.removeAgent(message.id);
+          } else if (agent.terminalRef) {
             agent.terminalRef.dispose();
           } else {
             // External agent -- remove from tracking and dismiss the file
@@ -342,9 +396,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
           this.runtime.projectScanTimer,
           this.runtime.activeAgentId,
         );
+        this.openRouter.restoreExistingSessions();
         // Register all restored agents with hook handler
         for (const agent of this.store.values()) {
-          this.runtime.registerAgent(agent.sessionId, agent.id);
+          if (agent.providerId !== 'openrouter') {
+            this.runtime.registerAgent(agent.sessionId, agent.id);
+          }
         }
 
         // Auto-spawn: launch one agent on first webviewReady if the setting is
@@ -408,6 +465,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         const hooksEnabled = this.adapter.getSetting<boolean>(GLOBAL_KEY_HOOKS_ENABLED, true);
         const hooksInfoShown = this.adapter.getSetting<boolean>(GLOBAL_KEY_HOOKS_INFO_SHOWN, false);
         const config = readConfig();
+        const openRouterApiKeyConfigured = !!(
+          process.env.OPENROUTER_API_KEY ??
+          vscode.workspace.getConfiguration().get<string>(CONFIG_KEY_OPENROUTER_API_KEY, '')
+        );
         this.webview?.postMessage({
           type: 'settingsLoaded',
           soundEnabled,
@@ -418,6 +479,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
           hooksEnabled,
           hooksInfoShown,
           externalAssetDirectories: config.externalAssetDirectories,
+          openRouterApiKeyConfigured,
         });
 
         // Send workspace folders to webview (only when multi-root)

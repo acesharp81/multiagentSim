@@ -23,6 +23,11 @@ import {
 import type { AssetCache } from './clientMessageHandler.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import { claudeProvider, copyHookScript } from './providers/index.js';
+import {
+  getEnvOpenRouterConfig,
+  getHomeCwd,
+  OpenRouterAgentManager,
+} from './providers/openrouter/openrouterAgentManager.js';
 import { PixelAgentsServer } from './server.js';
 
 // ── Argument parsing ──────────────────────────────────────────
@@ -91,6 +96,10 @@ async function main(): Promise<void> {
   try {
     // Create runtime first (before server.start, so we can pass it in)
     const runtime = new AgentRuntime(store, claudeProvider);
+    const openRouter = new OpenRouterAgentManager(store, {
+      getConfig: getEnvOpenRouterConfig,
+      getDefaultCwd: getHomeCwd,
+    });
 
     // Wire hook events: HTTP POST -> runtime -> hookEventHandler -> agents
     server.onHookEvent((providerId, event) => {
@@ -123,6 +132,7 @@ async function main(): Promise<void> {
       port: args.port,
       staticDir,
       assetCache,
+      openRouter,
       onSetHooksEnabled,
     });
     currentConfig = { port: config.port, token: config.token };

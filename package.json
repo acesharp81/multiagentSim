@@ -66,6 +66,21 @@
           "type": "boolean",
           "default": false,
           "description": "Automatically spawn a Claude Code agent when VS Code starts, if no agents are currently running."
+        },
+        "pixel-agents.openrouter.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "OpenRouter API key used for managed OpenRouter agents. OPENROUTER_API_KEY takes precedence when set."
+        },
+        "pixel-agents.openrouter.model": {
+          "type": "string",
+          "default": "google/gemini-2.5-flash",
+          "description": "OpenRouter model slug used for managed OpenRouter agents."
+        },
+        "pixel-agents.openrouter.baseUrl": {
+          "type": "string",
+          "default": "https://openrouter.ai/api/v1",
+          "description": "OpenRouter-compatible API base URL."
         }
       }
     }
